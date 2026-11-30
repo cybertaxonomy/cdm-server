@@ -8,7 +8,7 @@
 */
 package eu.etaxonomy.cdm.server.logging;
 
-import org.eclipse.jetty.ee10.webapp.WebAppContext;
+import org.eclipse.jetty.ee11.webapp.WebAppContext;
 import org.eclipse.jetty.server.Handler;
 import org.eclipse.jetty.util.ClassMatcher;
 import org.slf4j.bridge.SLF4JBridgeHandler;

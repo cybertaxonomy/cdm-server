@@ -46,11 +46,11 @@ import org.apache.commons.io.FilenameUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.tomcat.SimpleInstanceManager;
-import org.eclipse.jetty.ee10.apache.jsp.JettyJasperInitializer;
-import org.eclipse.jetty.ee10.servlet.listener.ContainerInitializer;
-import org.eclipse.jetty.ee10.webapp.Configurations;
-import org.eclipse.jetty.ee10.webapp.WebAppClassLoader;
-import org.eclipse.jetty.ee10.webapp.WebAppContext;
+import org.eclipse.jetty.ee11.apache.jsp.JettyJasperInitializer;
+import org.eclipse.jetty.ee11.servlet.listener.ContainerInitializer;
+import org.eclipse.jetty.ee.webapp.WebAppClassLoader;
+import org.eclipse.jetty.ee11.webapp.Configurations;
+import org.eclipse.jetty.ee11.webapp.WebAppContext;
 import org.eclipse.jetty.jmx.MBeanContainer;
 import org.eclipse.jetty.security.HashLoginService;
 import org.eclipse.jetty.server.Handler;
@@ -490,14 +490,14 @@ public final class Bootloader {
 
         Configurations configurations = Configurations.getServerDefault(server);
         configurations.add(
-                "org.eclipse.jetty.ee10.webapp.WebXmlConfiguration",
-                "org.eclipse.jetty.ee10.webapp.WebInfConfiguration",
-                "org.eclipse.jetty.ee10.webapp.MetaInfConfiguration",
-                "org.eclipse.jetty.ee10.webapp.FragmentConfiguration",
-                "org.eclipse.jetty.ee10.webapp.JettyWebXmlConfiguration",
-                "org.eclipse.jetty.ee10.annotations.AnnotationConfiguration",
-                "org.eclipse.jetty.ee10.plus.webapp.PlusConfiguration",
-                "org.eclipse.jetty.ee10.plus.webapp.EnvConfiguration"
+                "org.eclipse.jetty.ee11.webapp.WebXmlConfiguration",
+                "org.eclipse.jetty.ee11.webapp.WebInfConfiguration",
+                "org.eclipse.jetty.ee11.webapp.MetaInfConfiguration",
+                "org.eclipse.jetty.ee11.webapp.FragmentConfiguration",
+                "org.eclipse.jetty.ee11.webapp.JettyWebXmlConfiguration",
+                "org.eclipse.jetty.ee11.annotations.AnnotationConfiguration",
+                "org.eclipse.jetty.ee11.plus.webapp.PlusConfiguration",
+                "org.eclipse.jetty.ee11.plus.webapp.EnvConfiguration"
             );
         server.addBean(configurations);
 
@@ -732,9 +732,9 @@ public final class Bootloader {
 
         // remove exclusion of server classes / use the following server classes
         instanceContext.addHiddenClassMatcher(new ClassMatcher(
-                "-org.eclipse.jetty.ee10.servlet.listener.",
-                "-org.eclipse.jetty.ee10.servlet.DefaultServlet",
-                "-org.eclipse.jetty.ee10.servlet.NoJspServlet"
+                "-org.eclipse.jetty.ee11.servlet.listener.",
+                "-org.eclipse.jetty.ee11.servlet.DefaultServlet",
+                "-org.eclipse.jetty.ee11.servlet.NoJspServlet"
             ));
 
         if( isRunningFromSource ){
