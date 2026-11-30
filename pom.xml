@@ -7,7 +7,7 @@
   <packaging>jar</packaging>
   <name>CDM Community Standalone Server</name>
   <properties>
-    <maven.compiler.release>21</maven.compiler.release>
+    <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <jetty-version>12.1.15</jetty-version>
     <doclint>none</doclint>
@@ -51,11 +51,11 @@
   <developers>
     <developer>
       <!-- your SVN account id please! -->
-      <id>a.kohlbecker</id>
+      <id>a.mueller</id>
       <name>
-        Andreas Kohlbecker
+        Andreas Müller
       </name>
-      <email>a.kohlbecker [at] bgbm.org</email>
+      <email>a.mueller [at] bo.berlin</email>
       <organization>
         Botanical Garden Botanical Museum Berlin
       </organization>
