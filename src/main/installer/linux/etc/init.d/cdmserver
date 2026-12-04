@@ -105,7 +105,10 @@ for jdir in $JDK_DIRS; do
 done
 
 ### configuring environment to use jemalloc for the jvm (see https://dev.e-taxonomy.eu/redmine/issues/5048)
-export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libjemalloc.so.1
+for lib in /usr/lib/x86_64-linux-gnu/libjemalloc.so.2 /usr/lib/x86_64-linux-gnu/libjemalloc.so.1; do
+  if [ -f "$lib" ]; then export LD_PRELOAD="$lib"; break; fi
+done
+#export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libjemalloc.so.2
 
 
 #BOOTSTRAP_CLASS="eu.etaxonomy.cdm.server.Bootloader"
