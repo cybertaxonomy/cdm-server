@@ -30,10 +30,14 @@ import java.lang.management.ManagementFactory;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Properties;
 import java.util.jar.Attributes;
+import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import java.util.jar.JarInputStream;
+import java.util.jar.Manifest;
 import java.util.regex.Pattern;
 
 import org.apache.commons.cli.CommandLine;
@@ -213,34 +217,90 @@ public final class Bootloader {
             return extractedWarFile;
         }
 
-        // 4. Jetty unpacks the war itself when the WebAppContext starts. (The former
-        //    Jetty 10 Resource.getFile() call also just returned the war file here.)
-        File explodedDir = extractedWarFile;
+        // 4. Jetty unpacks the war itself when the WebAppContext starts. Read the
+        //    cdmlib-services manifest from the war file (or exploded webapp) so
+        //    info.jsp can expose version data for the TaxEditor compatibility check.
+        tryToReadManifestInfo(extractedWarFile);
 
-        // Retrieve mandatory manifest version tags for the application
-        tryToReadManifestInfo(explodedDir);
-
-        return explodedDir;
+        return extractedWarFile;
     }
 
-    /** helper method, to keep the confusing Manifest code**/
-    private void tryToReadManifestInfo(File explodedDir) {
+    /**
+     * Reads {@code Bundle-Version} and {@code Bnd-LastModified} from the
+     * {@code cdmlib-services} jar shipped with the cdm-remote webapp. Works for
+     * both an exploded webapp directory and a packed {@code .war} file (opened
+     * as zip, without unpacking).
+     */
+    private void tryToReadManifestInfo(File warOrExplodedDir) {
         try {
-            File warLibDir = new File(explodedDir, "WEB-INF" + File.separator + "lib");
-            if (warLibDir.exists()) {
-                File[] files = warLibDir.listFiles((dir, name) -> name.startsWith("cdmlib-services") && name.endsWith(".jar"));
-                if (files != null && files.length > 0) {
-                    try (JarFile jarFile = new JarFile(files[0])) {
-                        Attributes attrs = jarFile.getManifest().getMainAttributes();
-                        cdmlibServicesVersion = attrs.getValue("Bundle-Version");
-                        cdmlibServicesLastModified = attrs.getValue("Bnd-LastModified");
-                        logger.info("cdmlib-services version : " + cdmlibServicesVersion);
-                    }
-                }
+            Attributes attrs = null;
+            if (warOrExplodedDir.isDirectory()) {
+                attrs = readCdmlibServicesAttributesFromExplodedWebapp(warOrExplodedDir);
+            } else if (warOrExplodedDir.isFile()) {
+                attrs = readCdmlibServicesAttributesFromWar(warOrExplodedDir);
+            }
+
+            if (attrs == null) {
+                logger.warn("Could not find cdmlib-services jar for manifest version info in "
+                        + warOrExplodedDir.getAbsolutePath());
+                return;
+            }
+
+            String version = attrs.getValue("Bundle-Version");
+            String lastModified = attrs.getValue("Bnd-LastModified");
+            if (version != null) {
+                cdmlibServicesVersion = version;
+            }
+            if (lastModified != null) {
+                cdmlibServicesLastModified = lastModified;
+            }
+            logger.info("cdmlib-services version : " + cdmlibServicesVersion
+                    + ", last modified : " + cdmlibServicesLastModified);
+            if (cdmlibServicesVersion == null || cdmlibServicesVersion.isBlank()
+                    || cdmlibServicesLastModified == null || cdmlibServicesLastModified.isBlank()) {
+                logger.warn("cdmlib-services manifest is missing Bundle-Version and/or Bnd-LastModified");
             }
         } catch (Exception e) {
             logger.warn("Could not read manifest info, skipping...", e);
         }
+    }
+
+    private Attributes readCdmlibServicesAttributesFromExplodedWebapp(File explodedDir) throws IOException {
+        File warLibDir = new File(explodedDir, "WEB-INF" + File.separator + "lib");
+        if (!warLibDir.isDirectory()) {
+            return null;
+        }
+        File[] files = warLibDir.listFiles((dir, name) -> name.startsWith("cdmlib-services") && name.endsWith(".jar"));
+        if (files == null || files.length == 0) {
+            return null;
+        }
+        try (JarFile jarFile = new JarFile(files[0])) {
+            Manifest manifest = jarFile.getManifest();
+            return manifest == null ? null : manifest.getMainAttributes();
+        }
+    }
+
+    private Attributes readCdmlibServicesAttributesFromWar(File warFile) throws IOException {
+        try (JarFile warJar = new JarFile(warFile)) {
+            Enumeration<JarEntry> entries = warJar.entries();
+            while (entries.hasMoreElements()) {
+                JarEntry entry = entries.nextElement();
+                String name = entry.getName();
+                if (!name.startsWith("WEB-INF/lib/") || !name.endsWith(".jar")) {
+                    continue;
+                }
+                String fileName = name.substring(name.lastIndexOf('/') + 1);
+                if (!fileName.startsWith("cdmlib-services")) {
+                    continue;
+                }
+                try (InputStream in = warJar.getInputStream(entry);
+                        JarInputStream jarIn = new JarInputStream(in)) {
+                    Manifest manifest = jarIn.getManifest();
+                    return manifest == null ? null : manifest.getMainAttributes();
+                }
+            }
+        }
+        return null;
     }
 
 //    /**
