@@ -39,3 +39,10 @@ JAVA_OPTIONS="$JAVA_OPTIONS -Dcom.sun.management.jmxremote -Dcom.sun.management.
 # force schema update
 #
 CDMSERVER_ARGS="$CDMSERVER_ARGS -forceSchemaUpdate"
+
+#
+# Spring profiles for all cdm-webapp instances on this server.
+# If unset, cdm-server Bootloader defaults to "remoting" only.
+# Add "swagger" to enable live OpenAPI / Swagger UI (…/swagger-ui/index.html).
+#
+#JAVA_OPTIONS="$JAVA_OPTIONS -Dspring.profiles.active=remoting,swagger"

@@ -3,13 +3,13 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>eu.etaxonomy</groupId>
   <artifactId>cdm-server</artifactId>
-  <version>6.2.0</version>
+  <version>6.3.0</version>
   <packaging>jar</packaging>
   <name>CDM Community Standalone Server</name>
   <properties>
-    <maven.compiler.release>11</maven.compiler.release>
+    <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <jetty-version>10.0.26</jetty-version>
+    <jetty-version>12.1.15</jetty-version>
     <doclint>none</doclint>
     <log4j.version>2.26.1</log4j.version>
     <slf4j.version>2.0.19</slf4j.version>
@@ -51,11 +51,11 @@
   <developers>
     <developer>
       <!-- your SVN account id please! -->
-      <id>a.kohlbecker</id>
+      <id>a.mueller</id>
       <name>
-        Andreas Kohlbecker
+        Andreas Müller
       </name>
-      <email>a.kohlbecker [at] bgbm.org</email>
+      <email>a.mueller [at] bo.berlin</email>
       <organization>
         Botanical Garden Botanical Museum Berlin
       </organization>
@@ -668,6 +668,22 @@
         <artifactId>jul-to-slf4j</artifactId>
         <version>${slf4j.version}</version>
       </dependency>
+      <!-- align jakarta APIs pulled in transitively by Jetty 12 ee11 (dependency convergence) -->
+      <dependency>
+        <groupId>jakarta.servlet</groupId>
+        <artifactId>jakarta.servlet-api</artifactId>
+        <version>6.1.0</version>
+      </dependency>
+      <dependency>
+        <groupId>jakarta.el</groupId>
+        <artifactId>jakarta.el-api</artifactId>
+        <version>6.0.1</version>
+      </dependency>
+      <dependency>
+        <groupId>jakarta.annotation</groupId>
+        <artifactId>jakarta.annotation-api</artifactId>
+        <version>3.0.0</version>
+      </dependency>
     </dependencies>
   </dependencyManagement>
   <dependencies>
@@ -683,15 +699,15 @@
       <!--   <type>war</type> -->
       <!-- </dependency> -->
       
-    <!-- JETTY -->
+    <!-- JETTY 12.1: core modules + ee11 (Jakarta Servlet 6.1 / ASM for Java 25) -->
     <dependency>
       <groupId>org.eclipse.jetty</groupId>
-      <artifactId>jetty-webapp</artifactId>
+      <artifactId>jetty-plus</artifactId>
       <version>${jetty-version}</version>
     </dependency>
     <dependency>
       <groupId>org.eclipse.jetty</groupId>
-      <artifactId>jetty-plus</artifactId>
+      <artifactId>jetty-jndi</artifactId>
       <version>${jetty-version}</version>
     </dependency>
     <dependency>
@@ -705,25 +721,28 @@
       <version>${jetty-version}</version>
     </dependency>
     <dependency>
-      <groupId>org.eclipse.jetty</groupId>
-      <artifactId>jetty-annotations</artifactId>
+      <groupId>org.eclipse.jetty.ee11</groupId>
+      <artifactId>jetty-ee11-webapp</artifactId>
       <version>${jetty-version}</version>
     </dependency>
     <dependency>
-      <groupId>org.eclipse.jetty</groupId>
-      <artifactId>apache-jsp</artifactId>
+      <groupId>org.eclipse.jetty.ee11</groupId>
+      <artifactId>jetty-ee11-plus</artifactId>
       <version>${jetty-version}</version>
-      <type>jar</type>
     </dependency>
     <dependency>
-      <groupId>org.eclipse.jetty</groupId>
-      <artifactId>apache-jstl</artifactId>
+      <groupId>org.eclipse.jetty.ee11</groupId>
+      <artifactId>jetty-ee11-annotations</artifactId>
       <version>${jetty-version}</version>
-      <type>pom</type>
     </dependency>
     <dependency>
-      <groupId>org.eclipse.jetty</groupId>
-      <artifactId>jetty-jndi</artifactId>
+      <groupId>org.eclipse.jetty.ee11</groupId>
+      <artifactId>jetty-ee11-apache-jsp</artifactId>
+      <version>${jetty-version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty.ee11</groupId>
+      <artifactId>jetty-ee11-glassfish-jstl</artifactId>
       <version>${jetty-version}</version>
     </dependency>
  <!--   <dependency>

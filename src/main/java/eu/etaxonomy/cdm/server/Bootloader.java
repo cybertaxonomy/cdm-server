@@ -30,10 +30,14 @@ import java.lang.management.ManagementFactory;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Properties;
 import java.util.jar.Attributes;
+import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import java.util.jar.JarInputStream;
+import java.util.jar.Manifest;
 import java.util.regex.Pattern;
 
 import org.apache.commons.cli.CommandLine;
@@ -46,7 +50,11 @@ import org.apache.commons.io.FilenameUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.tomcat.SimpleInstanceManager;
-import org.eclipse.jetty.apache.jsp.JettyJasperInitializer;
+import org.eclipse.jetty.ee11.apache.jsp.JettyJasperInitializer;
+import org.eclipse.jetty.ee11.servlet.listener.ContainerInitializer;
+import org.eclipse.jetty.ee.webapp.WebAppClassLoader;
+import org.eclipse.jetty.ee11.webapp.Configurations;
+import org.eclipse.jetty.ee11.webapp.WebAppContext;
 import org.eclipse.jetty.jmx.MBeanContainer;
 import org.eclipse.jetty.security.HashLoginService;
 import org.eclipse.jetty.server.Handler;
@@ -54,12 +62,8 @@ import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.server.handler.ContextHandler;
 import org.eclipse.jetty.server.handler.ContextHandlerCollection;
-import org.eclipse.jetty.servlet.listener.ContainerInitializer;
-import org.eclipse.jetty.util.resource.Resource;
-import org.eclipse.jetty.webapp.ClassMatcher;
-import org.eclipse.jetty.webapp.Configurations;
-import org.eclipse.jetty.webapp.WebAppClassLoader;
-import org.eclipse.jetty.webapp.WebAppContext;
+import org.eclipse.jetty.util.ClassMatcher;
+import org.eclipse.jetty.util.resource.ResourceFactory;
 
 import eu.etaxonomy.cdm.server.instance.CdmInstance;
 import eu.etaxonomy.cdm.server.instance.Configuration;
@@ -213,34 +217,90 @@ public final class Bootloader {
             return extractedWarFile;
         }
 
-        // 4. Extract using Jetty 10 to obtain an exploded webapp directory
-        Resource warResource = Resource.newResource(extractedWarFile.toURI().toURL());
-        File explodedDir = warResource.getFile();
+        // 4. Jetty unpacks the war itself when the WebAppContext starts. Read the
+        //    cdmlib-services manifest from the war file (or exploded webapp) so
+        //    info.jsp can expose version data for the TaxEditor compatibility check.
+        tryToReadManifestInfo(extractedWarFile);
 
-        // Retrieve mandatory manifest version tags for the application
-        tryToReadManifestInfo(explodedDir);
-
-        return explodedDir;
+        return extractedWarFile;
     }
 
-    /** helper method, to keep the confusing Manifest code**/
-    private void tryToReadManifestInfo(File explodedDir) {
+    /**
+     * Reads {@code Bundle-Version} and {@code Bnd-LastModified} from the
+     * {@code cdmlib-services} jar shipped with the cdm-remote webapp. Works for
+     * both an exploded webapp directory and a packed {@code .war} file (opened
+     * as zip, without unpacking).
+     */
+    private void tryToReadManifestInfo(File warOrExplodedDir) {
         try {
-            File warLibDir = new File(explodedDir, "WEB-INF" + File.separator + "lib");
-            if (warLibDir.exists()) {
-                File[] files = warLibDir.listFiles((dir, name) -> name.startsWith("cdmlib-services") && name.endsWith(".jar"));
-                if (files != null && files.length > 0) {
-                    try (JarFile jarFile = new JarFile(files[0])) {
-                        Attributes attrs = jarFile.getManifest().getMainAttributes();
-                        cdmlibServicesVersion = attrs.getValue("Bundle-Version");
-                        cdmlibServicesLastModified = attrs.getValue("Bnd-LastModified");
-                        logger.info("cdmlib-services version : " + cdmlibServicesVersion);
-                    }
-                }
+            Attributes attrs = null;
+            if (warOrExplodedDir.isDirectory()) {
+                attrs = readCdmlibServicesAttributesFromExplodedWebapp(warOrExplodedDir);
+            } else if (warOrExplodedDir.isFile()) {
+                attrs = readCdmlibServicesAttributesFromWar(warOrExplodedDir);
+            }
+
+            if (attrs == null) {
+                logger.warn("Could not find cdmlib-services jar for manifest version info in "
+                        + warOrExplodedDir.getAbsolutePath());
+                return;
+            }
+
+            String version = attrs.getValue("Bundle-Version");
+            String lastModified = attrs.getValue("Bnd-LastModified");
+            if (version != null) {
+                cdmlibServicesVersion = version;
+            }
+            if (lastModified != null) {
+                cdmlibServicesLastModified = lastModified;
+            }
+            logger.info("cdmlib-services version : " + cdmlibServicesVersion
+                    + ", last modified : " + cdmlibServicesLastModified);
+            if (cdmlibServicesVersion == null || cdmlibServicesVersion.isBlank()
+                    || cdmlibServicesLastModified == null || cdmlibServicesLastModified.isBlank()) {
+                logger.warn("cdmlib-services manifest is missing Bundle-Version and/or Bnd-LastModified");
             }
         } catch (Exception e) {
             logger.warn("Could not read manifest info, skipping...", e);
         }
+    }
+
+    private Attributes readCdmlibServicesAttributesFromExplodedWebapp(File explodedDir) throws IOException {
+        File warLibDir = new File(explodedDir, "WEB-INF" + File.separator + "lib");
+        if (!warLibDir.isDirectory()) {
+            return null;
+        }
+        File[] files = warLibDir.listFiles((dir, name) -> name.startsWith("cdmlib-services") && name.endsWith(".jar"));
+        if (files == null || files.length == 0) {
+            return null;
+        }
+        try (JarFile jarFile = new JarFile(files[0])) {
+            Manifest manifest = jarFile.getManifest();
+            return manifest == null ? null : manifest.getMainAttributes();
+        }
+    }
+
+    private Attributes readCdmlibServicesAttributesFromWar(File warFile) throws IOException {
+        try (JarFile warJar = new JarFile(warFile)) {
+            Enumeration<JarEntry> entries = warJar.entries();
+            while (entries.hasMoreElements()) {
+                JarEntry entry = entries.nextElement();
+                String name = entry.getName();
+                if (!name.startsWith("WEB-INF/lib/") || !name.endsWith(".jar")) {
+                    continue;
+                }
+                String fileName = name.substring(name.lastIndexOf('/') + 1);
+                if (!fileName.startsWith("cdmlib-services")) {
+                    continue;
+                }
+                try (InputStream in = warJar.getInputStream(entry);
+                        JarInputStream jarIn = new JarInputStream(in)) {
+                    Manifest manifest = jarIn.getManifest();
+                    return manifest == null ? null : manifest.getMainAttributes();
+                }
+            }
+        }
+        return null;
     }
 
 //    /**
@@ -490,14 +550,14 @@ public final class Bootloader {
 
         Configurations configurations = Configurations.getServerDefault(server);
         configurations.add(
-                "org.eclipse.jetty.webapp.WebXmlConfiguration",
-                "org.eclipse.jetty.webapp.WebInfConfiguration",
-                "org.eclipse.jetty.webapp.MetaInfConfiguration",
-                "org.eclipse.jetty.webapp.FragmentConfiguration",
-                "org.eclipse.jetty.webapp.JettyWebXmlConfiguration",
-                "org.eclipse.jetty.annotations.AnnotationConfiguration",
-                "org.eclipse.jetty.plus.webapp.PlusConfiguration",
-                "org.eclipse.jetty.plus.webapp.EnvConfiguration"
+                "org.eclipse.jetty.ee11.webapp.WebXmlConfiguration",
+                "org.eclipse.jetty.ee11.webapp.WebInfConfiguration",
+                "org.eclipse.jetty.ee11.webapp.MetaInfConfiguration",
+                "org.eclipse.jetty.ee11.webapp.FragmentConfiguration",
+                "org.eclipse.jetty.ee11.webapp.JettyWebXmlConfiguration",
+                "org.eclipse.jetty.ee11.annotations.AnnotationConfiguration",
+                "org.eclipse.jetty.ee11.plus.webapp.PlusConfiguration",
+                "org.eclipse.jetty.ee11.plus.webapp.EnvConfiguration"
             );
         server.addBean(configurations);
 
@@ -560,12 +620,21 @@ public final class Bootloader {
         // add default servlet context
         logger.info("preparing default WebAppContext");
 
-        WebAppContext defaultWebappContext = new WebAppContext();
+        // Jetty 12 wraps any class loader set via setClassLoader() into a WebAppClassLoader
+        // which loads classes from the war first. The default webapp contains its own copy of
+        // the cdm-server classes, so the JSPs would get a second Bootloader class whose static
+        // Bootloader.getBootloader() knows no instances. Use the server class loader directly
+        // (as Jetty 10 did) so the JSPs share the running Bootloader.
+        WebAppContext defaultWebappContext = new WebAppContext() {
+            @Override
+            protected ClassLoader configureClassLoader(ClassLoader loader) {
+                return loader;
+            }
+        };
         setWebApp(defaultWebappContext, defaultWebAppFile);
 
         // JSP
         defaultWebappContext.addServletContainerInitializer(new JettyJasperInitializer());
-        //for jetty 11+: defaultWebappContext.addEventListener(ContainerInitializer.asContextListener(new JettyJasperInitializer()));
 
         defaultWebappContext.setAttribute(InstanceManager.class.getName(), new SimpleInstanceManager());
 
@@ -582,7 +651,7 @@ public final class Bootloader {
         if(!realmConfigFile.canRead()) {
             throw new FileNotFoundException("Unable to find or read the realm file at " + realmConfigFile.getPath());
         }
-        loginService.setConfig(realmConfigFile.getPath());
+        loginService.setConfig(ResourceFactory.of(server).newResource(realmConfigFile.toPath()));
         defaultWebappContext.getSecurityHandler().setLoginService(loginService);
 
         // Set classloader of Context to be sane (needed for JSTL)
@@ -593,7 +662,7 @@ public final class Bootloader {
 
         //JSP support
         //force Apache Jasper to use platform independent compiler and modern scanner
-        defaultWebappContext.setAttribute("org.eclipse.jetty.containerInitializer.compilerTarget", "11");
+        defaultWebappContext.setAttribute("org.eclipse.jetty.containerInitializer.compilerTarget", "17");
         defaultWebappContext.setAttribute("org.apache.tomcat.JarScanner", new org.apache.tomcat.util.scan.StandardJarScanner());
         //registers the JSP-Initializer native via the official jetty interface
         defaultWebappContext.addEventListener(ContainerInitializer.asContextListener(new JettyJasperInitializer()));
@@ -702,7 +771,7 @@ public final class Bootloader {
         instanceContext.setTempDirectory(instanceTempDir);
         // set persistTempDirectory to prevent jetty from creating and deleting this directory for each instance,
         // since this behavior can cause conflicts during parallel start up  of instances.
-        instanceContext.setPersistTempDirectory(true);
+        instanceContext.setTempDirectoryPersistent(true);
 
         //TODO needed?
 //        if(!instance.bindJndiDataSource()){
@@ -722,10 +791,10 @@ public final class Bootloader {
         setWebApp(instanceContext, getCdmRemoteWebAppFile());
 
         // remove exclusion of server classes / use the following server classes
-        instanceContext.addServerClassMatcher(new ClassMatcher(
-                "-org.eclipse.jetty.servlet.listener.",
-                "-org.eclipse.jetty.servlet.DefaultServlet",
-                "-org.eclipse.jetty.servlet.NoJspServlet"
+        instanceContext.addHiddenClassMatcher(new ClassMatcher(
+                "-org.eclipse.jetty.ee11.servlet.listener.",
+                "-org.eclipse.jetty.ee11.servlet.DefaultServlet",
+                "-org.eclipse.jetty.ee11.servlet.NoJspServlet"
             ));
 
         if( isRunningFromSource ){
@@ -813,7 +882,7 @@ public final class Bootloader {
      */
     private void setWebApp(WebAppContext context, File webApplicationResource) {
         if(webApplicationResource.isDirectory()){
-            context.setResourceBase(webApplicationResource.getAbsolutePath());
+            context.setBaseResourceAsString(webApplicationResource.getAbsolutePath());
             logger.debug("setting directory " + webApplicationResource.getAbsolutePath() + " as webapplication");
         } else {
             context.setWar(webApplicationResource.getAbsolutePath());

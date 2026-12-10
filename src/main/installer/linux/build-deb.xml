@@ -44,7 +44,7 @@
     <mkdir dir="target" />
     <deb todir="target"
         package="${package.name}"
-        preDepends="jsvc, libjemalloc1"
+        preDepends="jsvc, libjemalloc2"
         section="science"
         postinst="${linux.installer.path}/postinst"
         postrm="${linux.installer.path}/postrm"
